@@ -60,11 +60,24 @@ jobs:
           }
           Set-Content -Path $layout -Value $l2 -NoNewline -Encoding utf8
 
-          # 3. Point Cargo at the patched craft-pages and craft-behavior crates outside this workspace.
-          $pagesPath = (Join-Path $libsDir "crates\pages").Replace('\', '/')
-          $behavPath = (Join-Path $libsDir "crates\behavior").Replace('\', '/')
-          Add-Content -Path "Cargo.toml" -Value "`n[patch.`"https://github.com/storytold/craft-libs`"]`ncraft-pages = { path = `"$pagesPath`" }`ncraft-behavior = { path = `"$behavPath`" }`n" -Encoding utf8
-          Write-Host "Patched craft-libs at $libsDir successfully."
+          # 3. Patch all craft-libs crates (except craft-nightly on a different rev) to the local checkout
+          #    so no crate (like craft-theme) is compiled twice from two different sources.
+          $patchLines = @("", '[patch."https://github.com/storytold/craft-libs"]')
+          Get-ChildItem (Join-Path $libsDir "crates") -Directory | ForEach-Object {
+            $toml = Join-Path $_.FullName "Cargo.toml"
+            if (Test-Path $toml) {
+              $text = Get-Content -Raw $toml
+              if ($text -match '(?m)^name\s*=\s*"([^"]+)"') {
+                $pkg = $Matches[1]
+                if ($pkg -ne "craft-nightly") {
+                  $p = $_.FullName.Replace('\', '/')
+                  $patchLines += "$pkg = { path = `"$p`" }"
+                }
+              }
+            }
+          }
+          Add-Content -Path "Cargo.toml" -Value ($patchLines -join "`n") -Encoding utf8
+          Write-Host "Patched $($patchLines.Count - 2) craft-libs crates at $libsDir successfully."
         shell: pwsh
 
       - name: Install Rust toolchain
