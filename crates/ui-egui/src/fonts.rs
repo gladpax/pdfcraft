@@ -62,18 +62,26 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
     let system_fonts_off = std::env::var_os("PDFCRAFT_SYSTEM_FONTS").is_some_and(|v| v == "0");
     let mut emoji = Emoji::default();
     emoji.monochrome = noto_emoji();
+    let mono_face = windows_font("consola.ttf", 0).unwrap_or_else(|| own_face(platform, "JetBrainsMono", JETBRAINS_MONO));
+    let regular_face = windows_font("segoeui.ttf", 0).unwrap_or_else(|| own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR));
+    let medium_face = windows_font("seguisb.ttf", 0)
+        .or_else(|| windows_font("segoeuib.ttf", 0))
+        .unwrap_or_else(|| own_face(platform, "Inter-Medium", INTER_MEDIUM));
+    let semibold_face = windows_font("seguisb.ttf", 0)
+        .or_else(|| windows_font("segoeuib.ttf", 0))
+        .unwrap_or_else(|| own_face(platform, "Inter-SemiBold", INTER_SEMIBOLD));
     let mut fonts = UiFonts::new(&SCRIPTS)
-        .app_face("JetBrainsMono", own_face(platform, "JetBrainsMono", JETBRAINS_MONO), std::slice::from_ref(&monospace))
-        .app_face("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), &[proportional.clone(), monospace.clone()])
-        .app_face("Inter-Medium", own_face(platform, "Inter-Medium", INTER_MEDIUM), std::slice::from_ref(&medium))
-        .app_face("Inter-SemiBold", own_face(platform, "Inter-SemiBold", INTER_SEMIBOLD), std::slice::from_ref(&semibold))
+        .app_face("JetBrainsMono", mono_face, std::slice::from_ref(&monospace))
+        .app_face("Inter", regular_face, &[proportional.clone(), monospace.clone()])
+        .app_face("Inter-Medium", medium_face, std::slice::from_ref(&medium))
+        .app_face("Inter-SemiBold", semibold_face, std::slice::from_ref(&semibold))
         .family(Family::named(MEDIUM).weight(500))
         .family(Family::named(SEMIBOLD).weight(600))
         // As production's default fonts, with no system face: Hack draws the triangles and arrows (▸, ⇧) that
         // Inter and JetBrains Mono lack in every family, the weighted ones included, and Noto Emoji the check mark
         // and other text symbols.
         .egui_face("Hack", &[proportional.clone(), monospace.clone(), medium.clone(), semibold.clone()]);
-    if let Some(yahei) = windows_yahei() {
+    if let Some(yahei) = windows_font("msyh.ttc", 1) {
         fonts = fonts.app_face("MicrosoftYaHeiUI", on_interface_baseline(yahei), &[proportional, monospace, medium, semibold]);
     }
     let fonts = fonts
@@ -89,21 +97,20 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
     if system_fonts_off { fonts.on_demand(Arc::new(NoCandidates)) } else { fonts.on_demand(Arc::new(SystemCandidates)) }
 }
 
-/// Loads Microsoft YaHei UI from the Windows fonts folder so Simplified Chinese UI text uses the
-/// native system face instead of an embedded third-party font.
+/// Loads a font file from the Windows fonts folder so the UI uses native system fonts
+/// (Segoe UI / Consolas / Microsoft YaHei UI) instead of embedded third-party faces.
 #[cfg(target_os = "windows")]
-fn windows_yahei() -> Option<FontData> {
+fn windows_font(file: &str, index: u32) -> Option<FontData> {
     let root = std::env::var_os("SYSTEMROOT").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
-    let path = root.join("Fonts").join("msyh.ttc");
+    let path = root.join("Fonts").join(file);
     let bytes = std::fs::read(path).ok()?;
     let mut data = FontData::from_owned(bytes);
-    // In msyh.ttc, index 0 is Microsoft YaHei and index 1 is Microsoft YaHei UI.
-    data.index = 1;
+    data.index = index;
     Some(data)
 }
 
 #[cfg(not(target_os = "windows"))]
-fn windows_yahei() -> Option<FontData> {
+fn windows_font(_file: &str, _index: u32) -> Option<FontData> {
     None
 }
 

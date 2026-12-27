@@ -5,13 +5,16 @@ on:
   push:
     branches: [main]
     paths:
+      - Cargo.toml
       - crates/ui-egui/src/fonts.rs
+      - crates/ui-egui/src/lib.rs
+      - crates/ui-egui/src/platform/updates.rs
       - .github/workflows/build-win-yahei.yml
 
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,8 +29,46 @@ jobs:
           "CRAFT_I18N_DIR=$($PWD.Path)\craft-i18n" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
         shell: pwsh
 
+      - name: Checkout and patch craft-libs (fix thumbnail panel bottom gap)
+        run: |
+          $rev = "7c33613bb36839aa0d4a471174e29d14babd4b26"
+          git init craft-libs
+          git -C craft-libs remote add origin https://github.com/storytold/craft-libs.git
+          git -C craft-libs fetch --depth 1 origin $rev
+          git -C craft-libs checkout --detach FETCH_HEAD
+
+          # 1. Make PageThumbnails strip fill the panel height instead of Sizing::Content.
+          $thumb = "craft-libs\crates\pages\src\ui\thumbnails.rs"
+          $t = Get-Content -Raw $thumb
+          $t2 = $t.Replace('grid = grid.card_columns(1).sizing(Sizing::Content);', 'grid = grid.card_columns(1).sizing(Sizing::Fill);')
+          if ($t -eq $t2) { throw "Failed to patch thumbnails.rs" }
+          Set-Content -Path $thumb -Value $t2 -NoNewline -Encoding utf8
+
+          # 2. Add 1-row overscan to TileLayout::visible so the bottom row never leaves a blank gap.
+          $layout = "craft-libs\crates\behavior\src\item_layout.rs"
+          $l = Get-Content -Raw $layout
+          $old = "let first = (offset.y / pitch).floor().max(0.0) as usize;`n        let last = (((offset.y + f64::from(view.y)) / pitch).ceil().max(0.0) as usize).min(self.rows());"
+          $oldCrlf = "let first = (offset.y / pitch).floor().max(0.0) as usize;`r`n        let last = (((offset.y + f64::from(view.y)) / pitch).ceil().max(0.0) as usize).min(self.rows());"
+          $new = "let first = ((offset.y / pitch).floor().max(0.0) as usize).saturating_sub(1);`n        let last = ((((offset.y + f64::from(view.y)) / pitch).ceil().max(0.0) as usize) + 1).min(self.rows());"
+          if ($l.Contains($old)) {
+            $l2 = $l.Replace($old, $new)
+          } elseif ($l.Contains($oldCrlf)) {
+            $l2 = $l.Replace($oldCrlf, $new)
+          } else {
+            throw "Failed to patch item_layout.rs"
+          }
+          Set-Content -Path $layout -Value $l2 -NoNewline -Encoding utf8
+
+          # 3. Point Cargo at the patched craft-pages and craft-behavior crates only.
+          Add-Content -Path "Cargo.toml" -Value "`n[patch.`"https://github.com/storytold/craft-libs`"]`ncraft-pages = { path = `"craft-libs/crates/pages`" }`ncraft-behavior = { path = `"craft-libs/crates/behavior`" }`n" -Encoding utf8
+          Write-Host "Patched craft-libs successfully."
+        shell: pwsh
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
 
       - name: Build pdfcraft (release, no craft-fonts)
         env:
