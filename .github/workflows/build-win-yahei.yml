@@ -32,20 +32,21 @@ jobs:
       - name: Checkout and patch craft-libs (fix thumbnail panel bottom gap)
         run: |
           $rev = "7c33613bb36839aa0d4a471174e29d14babd4b26"
-          git init craft-libs
-          git -C craft-libs remote add origin https://github.com/storytold/craft-libs.git
-          git -C craft-libs fetch --depth 1 origin $rev
-          git -C craft-libs checkout --detach FETCH_HEAD
+          $libsDir = Join-Path (Split-Path -Parent $PWD.Path) "craft-libs"
+          git init $libsDir
+          git -C $libsDir remote add origin https://github.com/storytold/craft-libs.git
+          git -C $libsDir fetch --depth 1 origin $rev
+          git -C $libsDir checkout --detach FETCH_HEAD
 
           # 1. Make PageThumbnails strip fill the panel height instead of Sizing::Content.
-          $thumb = "craft-libs\crates\pages\src\ui\thumbnails.rs"
+          $thumb = Join-Path $libsDir "crates\pages\src\ui\thumbnails.rs"
           $t = Get-Content -Raw $thumb
           $t2 = $t.Replace('grid = grid.card_columns(1).sizing(Sizing::Content);', 'grid = grid.card_columns(1).sizing(Sizing::Fill);')
           if ($t -eq $t2) { throw "Failed to patch thumbnails.rs" }
           Set-Content -Path $thumb -Value $t2 -NoNewline -Encoding utf8
 
           # 2. Add 1-row overscan to TileLayout::visible so the bottom row never leaves a blank gap.
-          $layout = "craft-libs\crates\behavior\src\item_layout.rs"
+          $layout = Join-Path $libsDir "crates\behavior\src\item_layout.rs"
           $l = Get-Content -Raw $layout
           $old = "let first = (offset.y / pitch).floor().max(0.0) as usize;`n        let last = (((offset.y + f64::from(view.y)) / pitch).ceil().max(0.0) as usize).min(self.rows());"
           $oldCrlf = "let first = (offset.y / pitch).floor().max(0.0) as usize;`r`n        let last = (((offset.y + f64::from(view.y)) / pitch).ceil().max(0.0) as usize).min(self.rows());"
@@ -59,9 +60,11 @@ jobs:
           }
           Set-Content -Path $layout -Value $l2 -NoNewline -Encoding utf8
 
-          # 3. Point Cargo at the patched craft-pages and craft-behavior crates only.
-          Add-Content -Path "Cargo.toml" -Value "`n[patch.`"https://github.com/storytold/craft-libs`"]`ncraft-pages = { path = `"craft-libs/crates/pages`" }`ncraft-behavior = { path = `"craft-libs/crates/behavior`" }`n" -Encoding utf8
-          Write-Host "Patched craft-libs successfully."
+          # 3. Point Cargo at the patched craft-pages and craft-behavior crates outside this workspace.
+          $pagesPath = (Join-Path $libsDir "crates\pages").Replace('\', '/')
+          $behavPath = (Join-Path $libsDir "crates\behavior").Replace('\', '/')
+          Add-Content -Path "Cargo.toml" -Value "`n[patch.`"https://github.com/storytold/craft-libs`"]`ncraft-pages = { path = `"$pagesPath`" }`ncraft-behavior = { path = `"$behavPath`" }`n" -Encoding utf8
+          Write-Host "Patched craft-libs at $libsDir successfully."
         shell: pwsh
 
       - name: Install Rust toolchain
