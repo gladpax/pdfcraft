@@ -62,7 +62,7 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
     let system_fonts_off = std::env::var_os("PDFCRAFT_SYSTEM_FONTS").is_some_and(|v| v == "0");
     let mut emoji = Emoji::default();
     emoji.monochrome = noto_emoji();
-    let fonts = UiFonts::new(&SCRIPTS)
+    let mut fonts = UiFonts::new(&SCRIPTS)
         .app_face("JetBrainsMono", own_face(platform, "JetBrainsMono", JETBRAINS_MONO), std::slice::from_ref(&monospace))
         .app_face("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), &[proportional.clone(), monospace.clone()])
         .app_face("Inter-Medium", own_face(platform, "Inter-Medium", INTER_MEDIUM), std::slice::from_ref(&medium))
@@ -72,7 +72,11 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
         // As production's default fonts, with no system face: Hack draws the triangles and arrows (▸, ⇧) that
         // Inter and JetBrains Mono lack in every family, the weighted ones included, and Noto Emoji the check mark
         // and other text symbols.
-        .egui_face("Hack", &[proportional, monospace, medium, semibold])
+        .egui_face("Hack", &[proportional.clone(), monospace.clone(), medium.clone(), semibold.clone()]);
+    if let Some(yahei) = windows_yahei() {
+        fonts = fonts.app_face("MicrosoftYaHeiUI", on_interface_baseline(yahei), &[proportional, monospace, medium, semibold]);
+    }
+    let fonts = fonts
         .emoji(emoji)
         .craft_faces(pdfcraft_fonts::CRAFT_FONTS)
         .languages(&codes)
@@ -83,6 +87,24 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
         None => fonts,
     };
     if system_fonts_off { fonts.on_demand(Arc::new(NoCandidates)) } else { fonts.on_demand(Arc::new(SystemCandidates)) }
+}
+
+/// Loads Microsoft YaHei UI from the Windows fonts folder so Simplified Chinese UI text uses the
+/// native system face instead of an embedded third-party font.
+#[cfg(target_os = "windows")]
+fn windows_yahei() -> Option<FontData> {
+    let root = std::env::var_os("SYSTEMROOT").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+    let path = root.join("Fonts").join("msyh.ttc");
+    let bytes = std::fs::read(path).ok()?;
+    let mut data = FontData::from_owned(bytes);
+    // In msyh.ttc, index 0 is Microsoft YaHei and index 1 is Microsoft YaHei UI.
+    data.index = 1;
+    Some(data)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn windows_yahei() -> Option<FontData> {
+    None
 }
 
 const INTER_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Inter-Medium.ttf");

@@ -1,0 +1,45 @@
+name: Build Windows (System YaHei)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - crates/ui-egui/src/fonts.rs
+      - .github/workflows/build-win-yahei.yml
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Checkout craft-i18n
+        run: |
+          $rev = (Get-Content -Raw craft-i18n.rev).Trim()
+          git init craft-i18n
+          git -C craft-i18n remote add origin https://github.com/storytold/craft-i18n.git
+          git -C craft-i18n fetch --depth 1 origin $rev
+          git -C craft-i18n checkout --detach FETCH_HEAD
+          "CRAFT_I18N_DIR=$($PWD.Path)\craft-i18n" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        shell: pwsh
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build pdfcraft (release, no craft-fonts)
+        env:
+          CRAFT_I18N_REQUIRED: "1"
+          CRAFT_FONTS_DIR: ""
+        run: cargo build --release -p pdfcraft
+        shell: pwsh
+
+      - name: Upload pdfcraft.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfcraft-win-yahei
+          path: target/release/pdfcraft.exe
+          retention-days: 7
+          if-no-files-found: error
